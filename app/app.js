@@ -6,8 +6,9 @@ const list = document.querySelector('[data-testid="incident-list"]');
 const loader = document.querySelector('[data-testid="loader"]');
 const empty = document.querySelector('[data-testid="empty"]');
 const status = document.getElementById('status');
+const newBar = document.querySelector('[data-testid="new-bar"]');
 
-/** id -> <li>. Rows are kept and reused across refreshes, so a row never re-renders under the pointer. */
+/** id -> <li>. A row on screen stays the same DOM node at the same place until on-call asks for new ones. */
 const rows = new Map();
 /** id -> ackedAt, for every incident acked from this board. */
 const acked = new Map();
@@ -53,29 +54,49 @@ function buildRow(i) {
   return row;
 }
 
-/** R1: newest first, new incidents go in at the top; existing rows stay the same DOM nodes. */
-function render(incidents) {
-  const seen = new Set();
+/** The last answer from the API, newest first. */
+let latest = [];
+
+/**
+ * R1 (product, after SCHED-4511's evidence): the list holds still while it is on screen. Rows on screen are
+ * never moved or removed; incidents that are not on screen yet are put in at their place (newest first)
+ * only when on-call asks for them with the "N new" bar (or when the board is still empty).
+ */
+function place(incidents) {
   let prev = null;
   for (const i of incidents) {
-    seen.add(i.id);
     let row = rows.get(i.id);
     if (!row) {
       row = buildRow(i);
       rows.set(i.id, row);
+      list.insertBefore(row, prev ? prev.nextSibling : list.firstChild);
     }
-    const want = prev ? prev.nextSibling : list.firstChild;
-    if (want !== row) list.insertBefore(row, want);
     prev = row;
   }
-  for (const [id, row] of rows) {
-    if (!seen.has(id)) {
-      row.remove();
-      rows.delete(id);
-    }
-  }
-  empty.hidden = incidents.length > 0;
+  empty.hidden = rows.size > 0;
 }
+
+/** The "N new" bar: how many incidents wait off screen. Its slot keeps its height, so it never moves the list. */
+function updateNewBar() {
+  const waiting = latest.filter((i) => !rows.has(i.id));
+  const sev1 = waiting.filter((i) => i.severity === 'sev1').length;
+  newBar.hidden = waiting.length === 0;
+  newBar.textContent = waiting.length
+    ? `${waiting.length} new incident${waiting.length === 1 ? '' : 's'}${sev1 ? ` (${sev1} sev1)` : ''} · show`
+    : '';
+}
+
+function render(incidents) {
+  latest = incidents;
+  if (rows.size === 0) place(incidents); // nothing on screen to hold still yet
+  else empty.hidden = true;
+  updateNewBar();
+}
+
+newBar.addEventListener('click', () => {
+  place(latest);
+  updateNewBar();
+});
 
 // R2: Ack acks the row it sits in.
 list.addEventListener('click', async (ev) => {

@@ -18,6 +18,9 @@
         <span class="spinner" aria-hidden="true"></span> Loading incidents…
       </div>
       <p data-testid="empty" class="empty" hidden>No incidents tonight.</p>
+      <div class="new-slot">
+        <button type="button" data-testid="new-bar" class="new-bar" aria-live="polite" hidden></button>
+      </div>
       <ul data-testid="incident-list" class="list" aria-live="polite"></ul>
     </main>
     <footer>sched-prod incident board · build <code data-testid="build-sha">__BUILD_SHA__</code></footer>
