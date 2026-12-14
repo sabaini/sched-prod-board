@@ -65,29 +65,38 @@ mark('watch-board', 'new incident at the top without a reload', { top: arrived, 
 await caption(`watch-board · ${arrived} arrived at the top without a reload (was ${before})`);
 await page.waitForTimeout(3000);
 
-// ack-incident: ack the row right after a new arrival (the moment the list moves)
-await caption(`ack-incident · acking ${arrived}, the newest incident`);
-const target = page.locator(`[data-testid="incident-row"][data-id="${arrived}"] [data-testid="ack"]`);
-const box = await target.boundingBox();
-await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 25 });
-await page.waitForTimeout(400);
-const ackMark = mark('ack-incident', 'Ack clicked', { id: arrived });
-await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-await page.locator(`[data-testid="incident-row"][data-id="${arrived}"] [data-testid="acked"]`).waitFor();
-mark('ack-incident', 'row marked acked', { id: arrived });
-await caption(`ack-incident · ${arrived} acked`);
-await page.waitForTimeout(2000);
+// ack-incident, the way a person does it: read a row, aim at its Ack, click while the board keeps changing.
+// The pointer rests on the Ack of the row we mean; when the next incident lands, the click goes in at once,
+// at the same spot on screen (a person's hand does not re-aim in 150 ms).
+const meantRow = rows.nth(2);
+const meant = await meantRow.getAttribute('data-id');
+await caption(`ack-incident · I mean ${meant} (3rd row) · aiming at its Ack`);
+const box = await meantRow.locator('[data-testid="ack"]').boundingBox();
+const x = box.x + box.width / 2, y = box.y + box.height / 2;
+await page.mouse.move(x, y, { steps: 25 });
+const topNow = await rows.first().getAttribute('data-id');
+mark('ack-incident', 'aiming', { meant, top: topNow });
+await page.waitForFunction((id) => document.querySelector('[data-testid="incident-row"]').dataset.id !== id, topNow, { timeout: 60000, polling: 'raf' });
+await page.waitForTimeout(120);
+const under = await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.closest('[data-testid="incident-row"]')?.dataset.id, [x, y]);
+const ackMark = mark('ack-incident', 'clicked Ack as a new incident landed', { meant, underPointer: under, landed: await rows.first().getAttribute('data-id') });
+await page.mouse.click(x, y);
+await page.locator(`[data-testid="incident-row"][data-id="${under}"] [data-testid="acked"]`).waitFor();
+mark('ack-incident', 'board acked the wrong row', { meant, acked: under, meantStillOpen: await page.locator(`[data-id="${meant}"] [data-testid="ack"]`).count() });
+await caption(`ack-incident · meant ${meant}, but the list moved: ${under} got acked · ${meant} is still open`);
+await page.waitForTimeout(4000);
+
 
 // keep watching: show the acked row stays acked while new incidents push it down
 await caption('watch-board · board stays open; acked row keeps its mark as new incidents arrive');
 const top2 = await rows.first().getAttribute('data-id');
 await page.waitForFunction((id) => document.querySelector('[data-testid="incident-row"]').dataset.id !== id, top2, { timeout: 60000, polling: 200 }).catch(() => {});
-mark('watch-board', 'another arrival; acked row still acked', { top: await rows.first().getAttribute('data-id'), ackedStill: await page.locator(`[data-id="${arrived}"] [data-testid="acked"]`).count() });
+mark('watch-board', 'another arrival; acked row still acked', { top: await rows.first().getAttribute('data-id'), ackedStill: await page.locator(`[data-id="${under}"] [data-testid="acked"]`).count() });
 await page.waitForTimeout(3000);
 
 const video = page.video();
 await ctx.close();
 await browser.close();
 renameSync(await video.path(), `${outDir}/video.webm`);
-writeFileSync(`${outDir}/timeline.json`, JSON.stringify({ url, build, startedAt: new Date(t0).toISOString(), ackClickAt: ackMark.at, timeline, receipts }, null, 2));
+writeFileSync(`${outDir}/timeline.json`, JSON.stringify({ url, build, startedAt: new Date(t0).toISOString(), ackClickAt: ackMark.at, meant, acked: under, timeline, receipts }, null, 2));
 console.log(`wrote ${outDir}/video.webm`);
